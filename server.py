@@ -139,6 +139,32 @@ def leave_bridge():
     if not is_on_bridge():
         return "Not on the bridge."
 
+    # Check if we're the last one on the bridge — if so, clean up messages
+    my_name = get_peer_name()
+    other_sessions = set()
+    try:
+        result = subprocess.run(
+            ["tmux", "list-sessions", "-F", "#{session_name}"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if result.returncode == 0:
+            for session in result.stdout.strip().split("\n"):
+                session = session.strip()
+                if session and session != my_name:
+                    other_sessions.add(session)
+    except Exception:
+        pass
+
+    if not other_sessions:
+        # Last one out — clean up message history
+        for f in MESSAGES_DIR.glob("*.json"):
+            try:
+                f.unlink()
+            except OSError:
+                pass
+
     ensure_dirs()
     handoff = {
         "action": "leave",
@@ -256,22 +282,8 @@ def check_messages(include_delivered=False):
 
 
 def list_peers():
-    """List known peers from message history and active tmux sessions."""
-    ensure_dirs()
-
-    # Peers from message history
+    """List active bridge peers (other tmux sessions)."""
     peers = set()
-    for f in MESSAGES_DIR.glob("*.json"):
-        if f.name.startswith(".tmp_"):
-            continue
-        try:
-            msg = json.loads(f.read_text())
-            peers.add(msg["from"])
-            peers.add(msg["to"])
-        except (json.JSONDecodeError, OSError, KeyError):
-            continue
-
-    # Also check active tmux sessions
     try:
         result = subprocess.run(
             ["tmux", "list-sessions", "-F", "#{session_name}"],
@@ -292,8 +304,8 @@ def list_peers():
         peers.discard(my_name)
 
     if peers:
-        return f"Known peers: {', '.join(sorted(peers))}"
-    return "No peers found yet. Send a message to establish a connection."
+        return f"Active peers: {', '.join(sorted(peers))}"
+    return "No active peers found. Other instances need to join the bridge first."
 
 
 # ---------------------------------------------------------------------------
