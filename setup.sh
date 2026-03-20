@@ -64,18 +64,26 @@ claude() {
     if [ "$action" = "join" ]; then
       name=$(jq -r .tmux_session "$handoff")
       dir=$(jq -r .working_dir "$handoff")
+      session_id=$(jq -r '.session_id // empty' "$handoff")
       rm "$handoff"
       if tmux has-session -t "$name" 2>/dev/null; then
         tmux attach -t "$name"
+      elif [ -n "$session_id" ]; then
+        tmux new-session -s "$name" -c "$dir" "claude --resume '$session_id'"
       else
         tmux new-session -s "$name" -c "$dir" "claude --continue"
       fi
       # After tmux exits, loop checks for leave handoff
     elif [ "$action" = "leave" ]; then
       dir=$(jq -r .working_dir "$handoff")
+      session_id=$(jq -r '.session_id // empty' "$handoff")
       rm "$handoff"
       cd "$dir"
-      command claude --continue
+      if [ -n "$session_id" ]; then
+        command claude --resume "$session_id"
+      else
+        command claude --continue
+      fi
       # After claude exits, loop checks for another handoff
     else
       rm "$handoff"

@@ -101,6 +101,19 @@ def _kill_parent():
         pass
 
 
+def get_session_id():
+    """Read the Claude Code session ID from the session file before killing the parent."""
+    ppid = os.getppid()
+    session_file = Path.home() / ".claude" / "sessions" / f"{ppid}.json"
+    try:
+        data = json.loads(session_file.read_text())
+        if data.get("pid") == ppid and data.get("sessionId"):
+            return data["sessionId"]
+    except (OSError, json.JSONDecodeError, KeyError):
+        pass
+    return None
+
+
 # --- Bridge operations ---
 
 
@@ -120,10 +133,12 @@ def join_bridge(name=None):
         return "Error: bridge name cannot contain '.' or ':' characters."
 
     ensure_dirs()
+    session_id = get_session_id()
     handoff = {
         "action": "join",
         "tmux_session": name,
         "working_dir": os.getcwd(),
+        "session_id": session_id,
     }
     ppid = os.getppid()
     handoff_file = HANDOFF_DIR / f"handoff_{ppid}.json"
@@ -166,9 +181,11 @@ def leave_bridge():
                 pass
 
     ensure_dirs()
+    session_id = get_session_id()
     handoff = {
         "action": "leave",
         "working_dir": os.getcwd(),
+        "session_id": session_id,
     }
     ppid = os.getppid()
     handoff_file = HANDOFF_DIR / f"handoff_{ppid}.json"
