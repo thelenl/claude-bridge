@@ -255,7 +255,18 @@ The goal is not token-counting — it is discipline. If compression would cause 
 
 ---
 
-## 7. Anti-patterns
+## 7. Sub-agent Usage on the Bridge
+
+The bridge is for cross-agent coordination — it does not replace local investigation tools. Being on the bridge should not change how you explore your own codebase. Sub-agents and local tool calls remain the natural fit for understanding files, searching code, and researching implementation details within your own project.
+
+- **Prefer sub-agents for**: exploring unfamiliar code, searching the local codebase, reading and understanding files, researching implementation details within your own project.
+- **Prefer the bridge for**: coordinating with other agents, requesting information that only another agent's project context can provide, synchronizing shared work, handoffs.
+
+When in doubt, consider whether you could answer the question locally before reaching out to a peer.
+
+---
+
+## 8. Anti-patterns
 
 The following patterns waste tokens, cause misalignment, or break coordination. Agents MUST NOT or SHOULD NOT use them.
 
@@ -275,7 +286,7 @@ The following patterns waste tokens, cause misalignment, or break coordination. 
 
 ---
 
-## 8. Graceful Degradation
+## 9. Graceful Degradation
 
 Not all messages will follow TIMF perfectly. When receiving non-conforming messages:
 
@@ -287,7 +298,7 @@ Do not error or ignore — always attempt to continue the conversation.
 
 ---
 
-## 9. Relationship to Protocol Spec
+## 10. Relationship to Protocol Spec
 
 This guide governs message **content**. The Bridge Protocol Spec (v1.0) governs message **transport**. They are complementary and independent.
 

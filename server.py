@@ -273,6 +273,16 @@ def push_via_tmux(target_session, sender, message):
         if result.returncode != 0:
             return False
 
+        # Temporarily disable assume-paste-time so tmux doesn't wrap
+        # rapid send-keys input in bracketed paste sequences, which
+        # causes Claude Code to show the message as "pasted text"
+        # requiring manual Enter to submit.
+        subprocess.run(
+            ["tmux", "set-option", "-t", target_session,
+             "assume-paste-time", "0"],
+            capture_output=True,
+            timeout=5,
+        )
         subprocess.run(
             ["tmux", "send-keys", "-t", target_session, "-l", notification],
             capture_output=True,
@@ -281,6 +291,13 @@ def push_via_tmux(target_session, sender, message):
         time.sleep(0.2)
         subprocess.run(
             ["tmux", "send-keys", "-t", target_session, "Enter"],
+            capture_output=True,
+            timeout=5,
+        )
+        # Restore default assume-paste-time
+        subprocess.run(
+            ["tmux", "set-option", "-t", target_session, "-u",
+             "assume-paste-time"],
             capture_output=True,
             timeout=5,
         )
@@ -438,8 +455,9 @@ def get_tools():
             "name": "check_messages",
             "description": (
                 f"Check for unread messages addressed to '{peer_name}'. "
-                "Usually not needed since messages are pushed via tmux, "
-                "but useful as a fallback."
+                "Do NOT call this tool unless the user explicitly asks you to. "
+                "Messages are delivered automatically via tmux push — "
+                "this tool exists only as a manual fallback for missed messages."
             ),
             "inputSchema": {
                 "type": "object",
