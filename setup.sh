@@ -51,15 +51,11 @@ echo ""
 SHELL_FUNC='
 # Claude Code Bridge — seamless tmux handoff for inter-instance messaging
 claude() {
-  command claude "$@"
-  local cpid=$?  # capture exit, but we need PID — use glob instead
+  BRIDGE_SHELL_PID=$$ command claude "$@"
   while true; do
-    # Find any handoff file for this terminal
-    local handoff=""
-    for f in ~/.claude/bridge/handoffs/handoff_*.json; do
-      [ -f "$f" ] && handoff="$f" && break
-    done
-    [ -z "$handoff" ] && break
+    # Look for handoff file specific to this shell
+    local handoff="$HOME/.claude/bridge/handoffs/handoff_$$.json"
+    [ -f "$handoff" ] || break
     action=$(jq -r .action "$handoff")
     if [ "$action" = "join" ]; then
       name=$(jq -r .tmux_session "$handoff")
@@ -69,9 +65,9 @@ claude() {
       if tmux has-session -t "$name" 2>/dev/null; then
         tmux attach -t "$name"
       elif [ -n "$session_id" ]; then
-        tmux new-session -s "$name" -c "$dir" "claude --resume '$session_id'"
+        tmux new-session -s "$name" -c "$dir" "BRIDGE_SHELL_PID=$$ claude --resume '$session_id'"
       else
-        tmux new-session -s "$name" -c "$dir" "claude --continue"
+        tmux new-session -s "$name" -c "$dir" "BRIDGE_SHELL_PID=$$ claude --continue"
       fi
       # After tmux exits, loop checks for leave handoff
     elif [ "$action" = "leave" ]; then
@@ -80,9 +76,9 @@ claude() {
       rm "$handoff"
       cd "$dir"
       if [ -n "$session_id" ]; then
-        command claude --resume "$session_id"
+        BRIDGE_SHELL_PID=$$ command claude --resume "$session_id"
       else
-        command claude --continue
+        BRIDGE_SHELL_PID=$$ command claude --continue
       fi
       # After claude exits, loop checks for another handoff
     else

@@ -23,11 +23,13 @@ from pathlib import Path
 BRIDGE_DIR = Path.home() / ".claude" / "bridge"
 MESSAGES_DIR = BRIDGE_DIR / "messages"
 HANDOFF_DIR = BRIDGE_DIR / "handoffs"
+SESSIONS_DIR = BRIDGE_DIR / "sessions"
 
 
 def ensure_dirs():
     MESSAGES_DIR.mkdir(parents=True, exist_ok=True)
     HANDOFF_DIR.mkdir(parents=True, exist_ok=True)
+    SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def is_on_bridge():
@@ -134,15 +136,20 @@ def join_bridge(name=None):
 
     ensure_dirs()
     session_id = get_session_id()
+    shell_pid = os.environ.get("BRIDGE_SHELL_PID", str(os.getppid()))
     handoff = {
         "action": "join",
         "tmux_session": name,
         "working_dir": os.getcwd(),
         "session_id": session_id,
     }
-    ppid = os.getppid()
-    handoff_file = HANDOFF_DIR / f"handoff_{ppid}.json"
+    handoff_file = HANDOFF_DIR / f"handoff_{shell_pid}.json"
     handoff_file.write_text(json.dumps(handoff, indent=2))
+
+    # Persist session ID keyed by tmux session name so leave_bridge can
+    # retrieve it reliably instead of depending on the PID-based lookup.
+    if session_id:
+        (SESSIONS_DIR / f"{name}.id").write_text(session_id)
 
     # Kill parent Claude Code process to trigger the shell function handoff
     _kill_parent()
@@ -181,15 +188,31 @@ def leave_bridge():
                 pass
 
     ensure_dirs()
-    session_id = get_session_id()
+    # Prefer the session ID saved at join time (keyed by tmux session name)
+    # over the PID-based lookup, which is unreliable with multiple instances.
+    session_file = SESSIONS_DIR / f"{my_name}.id"
+    session_id = None
+    try:
+        session_id = session_file.read_text().strip() or None
+    except OSError:
+        pass
+    if not session_id:
+        session_id = get_session_id()
+
+    shell_pid = os.environ.get("BRIDGE_SHELL_PID", str(os.getppid()))
     handoff = {
         "action": "leave",
         "working_dir": os.getcwd(),
         "session_id": session_id,
     }
-    ppid = os.getppid()
-    handoff_file = HANDOFF_DIR / f"handoff_{ppid}.json"
+    handoff_file = HANDOFF_DIR / f"handoff_{shell_pid}.json"
     handoff_file.write_text(json.dumps(handoff, indent=2))
+
+    # Clean up the stored session ID
+    try:
+        session_file.unlink()
+    except OSError:
+        pass
 
     # Kill parent Claude Code process to trigger the shell function handoff
     _kill_parent()
@@ -378,7 +401,22 @@ def get_tools():
             "name": "send_message",
             "description": (
                 f"Send a message to another Claude Code instance. You are '{peer_name}'. "
-                "The message is pushed to their terminal immediately via tmux."
+                "The message is pushed to their terminal immediately via tmux.\n"
+                "\n"
+                "COMPOSITION RULES (TIMF v0.2) — follow these when writing message content:\n"
+                "Core prefixes: REQ: RSP: FYI: ACK NACK Q: A: DELTA: ERR:\n"
+                "Coordination prefixes: SYNC: INTENT: PLAN: HANDOFF: ABORT:\n"
+                "Modifiers (compose with any prefix): RE:topic, URGENT:\n"
+                "\n"
+                "Rules:\n"
+                "- Start every message with a prefix that signals intent. No prefix? Receiver treats it as FYI:.\n"
+                "- No greetings, sign-offs, or filler. No echoing — unless you're acting on an interpretation and wrong would be costly.\n"
+                "- Bullets over prose. One concern per message (related items may bundle with clear bullet separation).\n"
+                "- Minimize total exchange tokens (not per-message). A longer message that prevents volleys is better.\n"
+                "- SYNC: expects ACK or corrections. INTENT: includes a timeout window (default ~2min). HANDOFF: expects ACK. ABORT: receiver should assess impact.\n"
+                "- Confidence levels are data ('70% race condition') — vague hedging ('I think maybe') is filler.\n"
+                "- Hard limit: 10,000 chars per message.\n"
+                "- Full guide: ~/.claude/mcp-bridge/bridge-agent-composition-guide.md"
             ),
             "inputSchema": {
                 "type": "object",
